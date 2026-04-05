@@ -1,0 +1,23 @@
+
+请设计一个 【学生信息管理系统】：
+
+目录规定如下：
+产品prd -> prd
+UI 设计稿 -> UI
+前端 -> frontend
+数据库表设计 -> db
+后端 -> backend
+项目说明 -> readme.md
+
+上面对应的文件和目录都已经建好，直接使用就行。
+
+技术栈：
+前端：vue3 + ts + elementplus + pinia + vue-router
+
+后端：python + fastapi + mysql8
+
+业务：
+除了正常的学生信息crud之外，还要有 注册和登录功能，前后端使用jwt实现。
+整体上，先实现一个功能基本健全的第一版mvp。
+
+项目部署使用的k8s，这个先不写，等项目通过了以后再定。
