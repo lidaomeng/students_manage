@@ -1,0 +1,107 @@
+# ============================================================
+# Backend — Secret + ConfigMap + Deployment + Service
+# ============================================================
+
+---
+# Secret：存放 DB 密码和 JWT 密钥
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backend-secret
+  namespace: students-manage
+type: Opaque
+stringData:
+  DB_PASSWORD: "123456"
+  SECRET_KEY: "please-replace-this-with-a-long-random-string-in-production"
+
+---
+# ConfigMap：非敏感配置项
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: students-manage
+data:
+  DB_HOST: "mysql"
+  DB_PORT: "3306"
+  DB_USER: "root"
+  DB_NAME: "students_manage"
+  APP_HOST: "0.0.0.0"
+  APP_PORT: "8001"
+  DEBUG: "False"
+  ALGORITHM: "HS256"
+  ACCESS_TOKEN_EXPIRE_MINUTES: "1440"
+
+---
+# Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: students-manage
+  labels:
+    app: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: students-manage-backend:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: backend-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secret
+                  key: DB_PASSWORD
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secret
+                  key: SECRET_KEY
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8001
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8001
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+
+---
+# Service：仅集群内访问（前端 nginx 反向代理到此）
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: students-manage
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 8001
+      targetPort: 8001
+  type: ClusterIP

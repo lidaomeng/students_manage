@@ -67,8 +67,9 @@ CREATE TABLE IF NOT EXISTS `students` (
 
 -- 初始管理员用户
 -- 密码明文: Admin@123456，使用 bcrypt 生成的哈希值（示例，实际应通过程序生成）
+-- 密码明文: Admin@123456
 INSERT INTO `users` (`username`, `email`, `password_hash`) VALUES
-('admin', 'admin@example.com', '$2b$12$placeholder_hash_replace_by_app');
+('admin', 'admin@example.com', '$2b$12$mk1rXJAA.av2PFYACdqiu.tiRPFejxDqqL1PQon96Ur1vF96BcCJW');
 
 -- 测试学生数据
 INSERT INTO `students` (`student_no`, `name`, `gender`, `birth_date`, `phone`, `email`, `class_name`, `major`, `grade`, `enrollment_date`, `status`) VALUES

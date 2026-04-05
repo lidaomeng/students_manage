@@ -1,0 +1,178 @@
+# ============================================================
+# MySQL — Secret + PVC + ConfigMap(initdb) + Deployment + Service
+# ============================================================
+
+---
+# Secret：存放 MySQL root 密码
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mysql-secret
+  namespace: students-manage
+type: Opaque
+stringData:
+  MYSQL_ROOT_PASSWORD: "123456"
+
+---
+# ConfigMap：初始化 SQL，挂载到 /docker-entrypoint-initdb.d/
+# MySQL 镜像在数据目录为空时自动执行该目录下的 .sql 文件
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-initdb
+  namespace: students-manage
+data:
+  schema.sql: |
+    CREATE DATABASE IF NOT EXISTS students_manage
+      DEFAULT CHARACTER SET utf8mb4
+      DEFAULT COLLATE utf8mb4_unicode_ci;
+
+    USE students_manage;
+
+    CREATE TABLE IF NOT EXISTS `users` (
+      `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT     COMMENT '主键ID',
+      `username`      VARCHAR(50)   NOT NULL                    COMMENT '用户名（唯一）',
+      `email`         VARCHAR(100)  NOT NULL                    COMMENT '邮箱（唯一）',
+      `password_hash` VARCHAR(255)  NOT NULL                    COMMENT '密码哈希（bcrypt）',
+      `is_active`     TINYINT(1)    NOT NULL DEFAULT 1          COMMENT '是否激活',
+      `created_at`    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      `updated_at`    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (`id`),
+      UNIQUE KEY `uk_username` (`username`),
+      UNIQUE KEY `uk_email` (`email`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户表';
+
+    CREATE TABLE IF NOT EXISTS `students` (
+      `id`              INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+      `student_no`      VARCHAR(30)   NOT NULL,
+      `name`            VARCHAR(50)   NOT NULL,
+      `gender`          ENUM('male','female','other') NULL DEFAULT NULL,
+      `birth_date`      DATE          NULL DEFAULT NULL,
+      `phone`           VARCHAR(20)   NULL DEFAULT NULL,
+      `email`           VARCHAR(100)  NULL DEFAULT NULL,
+      `address`         VARCHAR(255)  NULL DEFAULT NULL,
+      `class_name`      VARCHAR(50)   NULL DEFAULT NULL,
+      `major`           VARCHAR(100)  NULL DEFAULT NULL,
+      `grade`           VARCHAR(20)   NULL DEFAULT NULL,
+      `enrollment_date` DATE          NULL DEFAULT NULL,
+      `status`          ENUM('active','graduated','suspended','withdrawn') NOT NULL DEFAULT 'active',
+      `created_at`      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      `updated_at`      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (`id`),
+      UNIQUE KEY `uk_student_no` (`student_no`),
+      KEY `idx_name` (`name`),
+      KEY `idx_class_name` (`class_name`),
+      KEY `idx_major` (`major`),
+      KEY `idx_grade` (`grade`),
+      KEY `idx_status` (`status`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='学生信息表';
+
+    -- 初始管理员账号（密码: Admin@123456）
+    INSERT IGNORE INTO `users` (`username`, `email`, `password_hash`) VALUES
+    ('admin', 'admin@example.com', '$2b$12$mk1rXJAA.av2PFYACdqiu.tiRPFejxDqqL1PQon96Ur1vF96BcCJW');
+
+    -- 测试学生数据
+    INSERT IGNORE INTO `students` (`student_no`, `name`, `gender`, `birth_date`, `phone`, `email`, `class_name`, `major`, `grade`, `enrollment_date`, `status`) VALUES
+    ('2024001', '张三', 'male',   '2005-03-15', '13800138001', 'zhangsan@example.com', '计算机2401班', '软件工程', '2024级', '2024-09-01', 'active'),
+    ('2024002', '李四', 'female', '2005-07-22', '13800138002', 'lisi@example.com',     '计算机2401班', '软件工程', '2024级', '2024-09-01', 'active'),
+    ('2024003', '王五', 'male',   '2004-11-08', '13800138003', NULL,                   '电子2401班',   '电子信息', '2024级', '2024-09-01', 'active'),
+    ('2023001', '赵六', 'female', '2004-01-30', '13800138004', 'zhaoliu@example.com',  '计算机2301班', '计算机科学', '2023级', '2023-09-01', 'active'),
+    ('2022001', '陈七', 'male',   '2003-05-18', NULL,          NULL,                   '软件2201班',   '软件工程', '2022级', '2022-09-01', 'graduated');
+
+---
+# PVC：持久化 MySQL 数据目录
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-pvc
+  namespace: students-manage
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+# Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: students-manage
+  labels:
+    app: mysql
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  strategy:
+    type: Recreate          # 有状态服务使用 Recreate，避免两个实例同时写 PVC
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MYSQL_DATABASE
+              value: "students_manage"
+          args:
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_unicode_ci
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+            - name: mysql-initdb
+              mountPath: /docker-entrypoint-initdb.d
+          readinessProbe:
+            exec:
+              command:
+                - mysqladmin
+                - ping
+                - -h
+                - localhost
+                - -uroot
+                - -p$(MYSQL_ROOT_PASSWORD)
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: mysql-pvc
+        - name: mysql-initdb
+          configMap:
+            name: mysql-initdb
+
+---
+# Service：仅集群内访问
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: students-manage
+spec:
+  selector:
+    app: mysql
+  ports:
+    - port: 3306
+      targetPort: 3306
+  type: ClusterIP
